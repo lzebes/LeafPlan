@@ -124,11 +124,11 @@ struct StudyView: View {
             Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 14) {
                 GridRow {
                     Text("Study").foregroundStyle(Theme.muted)
-                    LengthControl(label: "Study", minutes: $study.studyMinutes, range: 1...240)
+                    LengthControl(label: "Study", minutes: $study.studyMinutes, range: 1...720)
                 }
                 GridRow {
                     Text("Rest eyes").foregroundStyle(Theme.muted)
-                    LengthControl(label: "Rest eyes", minutes: $study.restMinutes, range: 1...60)
+                    LengthControl(label: "Rest eyes", minutes: $study.restMinutes, range: 1...240)
                 }
                 GridRow {
                     Text("Repeat").foregroundStyle(Theme.muted)
@@ -138,7 +138,6 @@ struct StudyView: View {
             .font(.title3)
             Button("Start") { study.start() }
                 .buttonStyle(PrimaryButton())
-                .keyboardShortcut(.defaultAction)
         }
     }
 

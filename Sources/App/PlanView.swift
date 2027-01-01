@@ -43,7 +43,13 @@ struct PlanView: View {
                             }
                         }
                 }
-                .onAppear { proxy.scrollTo(max(0, min(Day.minutes(Date()) / 60 - 2, 14)), anchor: .top) }
+                .task {
+                    // The grid needs a moment to be laid out before it can scroll to the current time.
+                    for _ in 0..<2 {
+                        proxy.scrollTo(max(0, min(Day.minutes(Date()) / 60 - 2, 14)), anchor: .top)
+                        try? await Task.sleep(nanoseconds: 150_000_000)
+                    }
+                }
                 .onChange(of: draft?.task.id) { _ in
                     if let draft, draft.fromButton { proxy.scrollTo(max(0, draft.task.start / 60 - 2), anchor: .top) }
                 }
@@ -349,7 +355,8 @@ private struct TaskBlock: View {
     }
 
     private var moving: some Gesture {
-        DragGesture(minimumDistance: 5)
+        // Measured in the window: the task's own coordinates move along with it.
+        DragGesture(minimumDistance: 5, coordinateSpace: .global)
             .onChanged { v in
                 guard !piece.continued else { return }
                 // A repeating task keeps its weekdays, so it only moves up and down.

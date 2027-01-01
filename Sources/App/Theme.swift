@@ -89,16 +89,20 @@ struct IconButton: View {
 }
 
 /// − value + control for a length of time. Steps grow with the value, so long lengths stay quick to reach.
+/// Clicking the value lets you type any number of minutes.
 struct LengthControl: View {
     var label: String
     @Binding var minutes: Int
     var range: ClosedRange<Int>
+    @State private var text = ""
+    @FocusState private var editing: Bool
 
     private func step(at m: Int) -> Int {
         m < 5 ? 1 : m < 60 ? 5 : m < 240 ? 15 : m < 1440 ? 60 : 1440
     }
 
     private func change(up: Bool) {
+        editing = false
         let size = step(at: up ? minutes : minutes - 1)
         let next = up ? (minutes / size + 1) * size : (minutes - 1) / size * size
         minutes = min(max(next, range.lowerBound), range.upperBound)
@@ -115,23 +119,48 @@ struct LengthControl: View {
         .buttonStyle(.plain)
         .foregroundStyle(Theme.leaf)
         .disabled(up ? minutes >= range.upperBound : minutes <= range.lowerBound)
-        .accessibilityHidden(true)
+        .accessibilityLabel(label + (up ? ", longer" : ", shorter"))
+    }
+
+    private var span: String { Fmt.span(Double(minutes * 60)) }
+
+    private var field: some View {
+        // The field itself must not change when editing begins, or it loses focus.
+        TextField("", text: $text)
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(.center)
+            .focused($editing)
+            .onSubmit { editing = false }
+            .onExitCommand { editing = false }
+            .accessibilityLabel(label + " in minutes")
+            .overlay(alignment: .trailing) {
+                Text("min").font(.callout).foregroundStyle(Theme.muted).opacity(editing ? 1 : 0).accessibilityHidden(true)
+            }
+        .font(.title3.weight(.medium).monospacedDigit())
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 8)
+        .frame(width: 124, height: 32)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raised))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(editing ? Theme.leaf : Theme.line))
+        .onAppear { text = span }
+        .onChange(of: minutes) { _ in if !editing { text = span } }
+        .onChange(of: editing) { text = $0 ? String(minutes) : span }
+        .onChange(of: text) { new in
+            guard editing else { return }
+            var digits = String(new.filter { ("0"..."9").contains($0) }.prefix(String(range.upperBound).count))
+            if let n = Int(digits), n > range.upperBound { digits = String(range.upperBound) }
+            if digits != new { text = digits }
+            // An empty box or a zero keeps the last good length.
+            if let n = Int(digits), range.contains(n) { minutes = n }
+        }
     }
 
     var body: some View {
         HStack(spacing: 8) {
             button("minus", up: false)
-            Text(Fmt.span(Double(minutes * 60)))
-                .font(.title3.weight(.medium).monospacedDigit())
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-                .frame(width: 104)
+            field
             button("plus", up: true)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(Fmt.span(Double(minutes * 60)))
-        .accessibilityAdjustableAction { change(up: $0 == .increment) }
     }
 }
 
