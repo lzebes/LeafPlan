@@ -3,36 +3,50 @@ import SwiftUI
 
 @MainActor
 final class AppModel: ObservableObject {
+    static let shared = AppModel()
     enum Helper { case checking, missing, outdated, ready }
 
     @Published var helper: Helper = .checking
     @Published var status: Response?
     @Published var apps: [BlockedApp] = [] { didSet { persist() } }
     @Published var sites: [String] = [] { didSet { persist() } }
-    @Published var hours = 1 { didSet { persist() } }
-    @Published var minutes = 0 { didSet { persist() } }
+    @Published var lockMinutes = 60 { didSet { persist() } }
     @Published var challengeWords = 10_000 { didSet { persist() } }
     @Published var errorMessage: String?
     @Published var busy = false
     @Published var showChallenge = false
-    @Published var justUnlocked = false
 
     private var timer: Timer?
     private var loading = true
 
     var isLocked: Bool { status?.active == true }
-    var duration: Double { Double(hours * 3600 + minutes * 60) }
-    var canStart: Bool { helper == .ready && duration >= 60 && !(apps.isEmpty && sites.isEmpty) && !busy }
+    var canLock: Bool { helper == .ready && !isLocked && !(apps.isEmpty && sites.isEmpty) && !busy }
 
-    init() {
-        let d = UserDefaults.standard
+    var selectionSummary: String {
+        var parts: [String] = []
+        if !apps.isEmpty { parts.append("\(apps.count) app\(apps.count == 1 ? "" : "s")") }
+        if !sites.isEmpty { parts.append("\(sites.count) website\(sites.count == 1 ? "" : "s")") }
+        return parts.joined(separator: " and ")
+    }
+
+    private init() {
+        let d = LP.defaults
+        if !LP.isTest, !d.bool(forKey: "importedHoldfast") {
+            // Bring over choices made when the app was called Holdfast.
+            for (key, value) in d.persistentDomain(forName: "com.holdfast.app") ?? [:]
+            where ["apps", "sites", "hours", "minutes", "challengeWords"].contains(key) || key.hasPrefix("challenge.progress.") {
+                if d.object(forKey: key) == nil { d.set(value, forKey: key) }
+            }
+            d.set(true, forKey: "importedHoldfast")
+        }
         if let data = d.data(forKey: "apps"), let saved = try? JSONDecoder().decode([BlockedApp].self, from: data) {
             apps = saved
         }
         sites = d.stringArray(forKey: "sites") ?? []
-        if d.object(forKey: "hours") != nil {
-            hours = d.integer(forKey: "hours")
-            minutes = d.integer(forKey: "minutes")
+        if d.object(forKey: "lockMinutes") != nil {
+            lockMinutes = d.integer(forKey: "lockMinutes")
+        } else if d.object(forKey: "hours") != nil {
+            lockMinutes = max(5, d.integer(forKey: "hours") * 60 + d.integer(forKey: "minutes"))
         }
         if d.object(forKey: "challengeWords") != nil { challengeWords = max(10, d.integer(forKey: "challengeWords")) }
         loading = false
@@ -45,11 +59,10 @@ final class AppModel: ObservableObject {
 
     private func persist() {
         guard !loading else { return }
-        let d = UserDefaults.standard
+        let d = LP.defaults
         d.set(try? JSONEncoder().encode(apps), forKey: "apps")
         d.set(sites, forKey: "sites")
-        d.set(hours, forKey: "hours")
-        d.set(minutes, forKey: "minutes")
+        d.set(lockMinutes, forKey: "lockMinutes")
         d.set(challengeWords, forKey: "challengeWords")
     }
 
@@ -68,9 +81,9 @@ final class AppModel: ObservableObject {
             status = nil
             return
         }
-        helper = response.version == HF.version ? .ready : .outdated
+        helper = response.version == LP.version ? .ready : .outdated
         status = response
-        if !response.active { showChallenge = false }
+        if response.active { Panels.shared.closePrompt() } else { showChallenge = false }
     }
 
     private func perform(_ request: Request, onSuccess: (@MainActor () -> Void)? = nil) {
@@ -90,14 +103,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func startLock() {
-        justUnlocked = false
+    func startLock(seconds: Double) {
         // Ask running apps to quit normally first so they can save their work.
         let ids = Set(apps.map(\.bundleID))
         for app in NSWorkspace.shared.runningApplications {
             if let id = app.bundleIdentifier, ids.contains(id) { app.terminate() }
         }
-        perform(Request(command: "start", apps: apps, sites: sites, duration: duration, challengeWords: challengeWords))
+        perform(Request(command: "start", apps: apps, sites: sites, duration: max(60, seconds), challengeWords: challengeWords))
     }
 
     func addTime(minutes: Int) {
@@ -116,7 +128,6 @@ final class AppModel: ObservableObject {
     func submitChallenge(passage: String) {
         perform(Request(command: "unlock", passage: passage)) {
             self.showChallenge = false
-            self.justUnlocked = true
         }
     }
 
@@ -147,9 +158,9 @@ final class AppModel: ObservableObject {
         func quoted(_ s: String) -> String {
             "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
         }
-        // macOS shows its own administrator prompt; Holdfast never sees the password.
+        // macOS shows its own administrator prompt; LeafPlan never sees the password.
         let source = "do shell script \"/bin/sh \" & quoted form of \(quoted(resources + "/" + script)) & \" \" & "
-            + "quoted form of \(quoted(resources)) with prompt \"Holdfast needs to set up its background helper.\" "
+            + "quoted form of \(quoted(resources)) with prompt \"LeafPlan needs to set up its background helper.\" "
             + "with administrator privileges"
         busy = true
         Task.detached {
@@ -212,7 +223,7 @@ enum AppCatalog {
                 let path = dir + "/" + entry
                 if entry.hasSuffix(".app") {
                     guard let bundle = Bundle(path: path), let id = bundle.bundleIdentifier,
-                          id != HF.appBundleID, found[id] == nil else { continue }
+                          id != LP.appBundleID, found[id] == nil else { continue }
                     let name = fm.displayName(atPath: path).replacingOccurrences(of: ".app", with: "")
                     found[id] = InstalledApp(app: BlockedApp(bundleID: id, name: name, path: path),
                                              icon: NSWorkspace.shared.icon(forFile: path))
@@ -232,14 +243,15 @@ enum AppCatalog {
 enum Fmt {
     static func clock(_ seconds: Double) -> String {
         let s = max(0, Int(seconds.rounded(.up)))
-        return String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+        return s < 3600 ? String(format: "%d:%02d", s / 60, s % 60)
+            : String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
     }
 
     static func span(_ seconds: Double) -> String {
         let m = max(0, Int((seconds / 60).rounded()))
         if m < 60 { return "\(m) min" }
         let h = m / 60, r = m % 60
-        if h >= 48 && r == 0 && h % 24 == 0 { return "\(h / 24) days" }
+        if h >= 24 && r == 0 && h % 24 == 0 { return h == 24 ? "1 day" : "\(h / 24) days" }
         return r == 0 ? "\(h) hr" : "\(h) hr \(r) min"
     }
 
@@ -249,10 +261,10 @@ enum Fmt {
         return f.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 
-    static func time(_ date: Date) -> String {
+    static func time(_ date: Date, dated: Bool = true) -> String {
         let f = DateFormatter()
         f.timeStyle = .short
-        f.dateStyle = Calendar.current.isDateInToday(date) ? .none : .medium
+        f.dateStyle = !dated || Calendar.current.isDateInToday(date) ? .none : .medium
         return f.string(from: date)
     }
 }

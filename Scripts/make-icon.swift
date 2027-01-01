@@ -1,32 +1,58 @@
 import AppKit
+import SwiftUI
 
-// Renders the app icon into an .iconset folder (argument 1).
-let out = CommandLine.arguments[1]
-try! FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
-
-func render(_ px: Int) -> Data {
-    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
-                               samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    let s = CGFloat(px)
-    let inset = s * 0.09
-    let rect = NSRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
-    let shape = NSBezierPath(roundedRect: rect, xRadius: rect.width * 0.225, yRadius: rect.width * 0.225)
-    NSGradient(colors: [NSColor(red: 0.36, green: 0.40, blue: 0.95, alpha: 1),
-                        NSColor(red: 0.16, green: 0.17, blue: 0.48, alpha: 1)])!.draw(in: shape, angle: -90)
-    let config = NSImage.SymbolConfiguration(pointSize: s * 0.42, weight: .semibold)
-        .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
-    if let symbol = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
-        let size = symbol.size
-        symbol.draw(in: NSRect(x: (s - size.width) / 2, y: (s - size.height) / 2, width: size.width, height: size.height))
+/// Renders the app icon into an .iconset folder (argument 1).
+@main
+struct MakeIcon {
+    static func color(_ hex: UInt32) -> CGColor {
+        CGColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
-    NSGraphicsContext.restoreGraphicsState()
-    return rep.representation(using: .png, properties: [:])!
-}
 
-for (name, px) in [("16x16", 16), ("16x16@2x", 32), ("32x32", 32), ("32x32@2x", 64), ("128x128", 128),
-                   ("128x128@2x", 256), ("256x256", 256), ("256x256@2x", 512), ("512x512", 512), ("512x512@2x", 1024)] {
-    try! render(px).write(to: URL(fileURLWithPath: "\(out)/icon_\(name).png"))
+    static func render(_ px: Int) -> Data {
+        let s = CGFloat(px)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let c = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.translateBy(x: 0, y: s)
+        c.scaleBy(x: 1, y: -1)
+
+        func fill(_ path: CGPath, _ top: UInt32, _ bottom: UInt32) {
+            c.saveGState()
+            c.addPath(path)
+            c.clip()
+            let box = path.boundingBox
+            let g = CGGradient(colorsSpace: space, colors: [color(top), color(bottom)] as CFArray, locations: [0, 1])!
+            c.drawLinearGradient(g, start: CGPoint(x: box.midX, y: box.minY), end: CGPoint(x: box.midX, y: box.maxY), options: [])
+            c.restoreGState()
+        }
+        func stroke(_ path: Path, _ hex: UInt32, _ width: CGFloat) {
+            c.setStrokeColor(color(hex))
+            c.setLineWidth(width * s)
+            c.setLineCap(.round)
+            c.addPath(path.cgPath)
+            c.strokePath()
+        }
+
+        let tile = CGRect(x: 0, y: 0, width: s, height: s).insetBy(dx: s * 0.098, dy: s * 0.098)
+        fill(Path(roundedRect: tile, cornerRadius: tile.width * 0.225, style: .continuous).cgPath, 0xF7FBF2, 0xDCECD3)
+
+        let box = CGRect(x: 0, y: 0, width: s, height: s).insetBy(dx: s * 0.17, dy: s * 0.17)
+        stroke(Leaf.stem(in: box), 0x2B7146, px < 64 ? 0.04 : 0.026)
+        fill(Leaf.blade(in: box).cgPath, 0x7CC46B, 0x4FA45C)
+        fill(Leaf.shadedHalf(in: box).cgPath, 0x4C9F58, 0x2B7A48)
+        if px >= 64 {
+            stroke(Leaf.veins(in: box), 0xCBE8BE, 0.007)
+            fill(Leaf.rib(in: box, width: 0.026).cgPath, 0xE4F4DA, 0xE4F4DA)
+        }
+        return NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!
+    }
+
+    static func main() throws {
+        let out = CommandLine.arguments[1]
+        try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+        for size in [16, 32, 128, 256, 512] {
+            try render(size).write(to: URL(fileURLWithPath: "\(out)/icon_\(size)x\(size).png"))
+            try render(size * 2).write(to: URL(fileURLWithPath: "\(out)/icon_\(size)x\(size)@2x.png"))
+        }
+    }
 }
