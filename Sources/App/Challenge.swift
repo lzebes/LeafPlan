@@ -69,7 +69,7 @@ final class ChallengeSession: ObservableObject {
         }
         if start < chars.count { pages.append(start..<chars.count) }
 
-        index = min(UserDefaults.standard.integer(forKey: progressKey), chars.count)
+        index = min(LP.defaults.integer(forKey: progressKey), chars.count)
         wordsDone = chars[..<index].reduce(0) { $0 + ($1 == " " ? 1 : 0) }
         loaded = true
     }
@@ -78,11 +78,11 @@ final class ChallengeSession: ObservableObject {
 
     func saveProgress() {
         guard loaded else { return }
-        UserDefaults.standard.set(index, forKey: progressKey)
+        LP.defaults.set(index, forKey: progressKey)
     }
 
     func clearProgress() {
-        UserDefaults.standard.removeObject(forKey: progressKey)
+        LP.defaults.removeObject(forKey: progressKey)
     }
 
     func type(_ c: Character) {
@@ -111,14 +111,14 @@ final class ChallengeSession: ObservableObject {
         let range = pages[pageNumber]
         let cursor = min(index, range.upperBound)
         var typed = AttributedString(String(chars[range.lowerBound..<cursor]))
-        typed.foregroundColor = Color.green.opacity(0.75)
+        typed.foregroundColor = Theme.leaf
         var out = typed
         if cursor < range.upperBound {
             var current = AttributedString(String(chars[cursor]))
-            current.backgroundColor = wrongFlash ? Color.red : Color.accentColor
-            current.foregroundColor = .white
+            current.backgroundColor = wrongFlash ? Theme.alert : Theme.leaf
+            current.foregroundColor = Theme.onLeaf
             var rest = AttributedString(String(chars[(cursor + 1)..<range.upperBound]))
-            rest.foregroundColor = Color.primary
+            rest.foregroundColor = Theme.ink
             out += current + rest
         }
         return out
@@ -168,15 +168,15 @@ struct ChallengeView: View {
                     session.saveProgress()
                     model.showChallenge = false
                 } label: {
-                    Label("Back to lock", systemImage: "chevron.left")
+                    Label("Back", systemImage: "chevron.left")
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
                 Spacer()
                 if let s = model.status {
-                    Label(Fmt.clock(s.remaining) + " left on the lock", systemImage: "lock.fill")
+                    Text(Fmt.clock(s.remaining) + " left")
                         .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                 }
             }
             .padding(.horizontal, 28)
@@ -184,7 +184,7 @@ struct ChallengeView: View {
 
             if let error = session.loadError {
                 Spacer()
-                Text(error).foregroundStyle(.secondary)
+                Text(error).foregroundStyle(Theme.muted)
                 Spacer()
             } else if !session.loaded {
                 Spacer()
@@ -210,30 +210,29 @@ struct ChallengeView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Type to unlock early")
                     .font(.system(size: 26, weight: .semibold))
-                Text("Type the text below exactly, including capitals and punctuation. A wrong key does not move you forward. Pasting is not possible, and your progress is saved if you leave.")
+                Text("Match capitals and punctuation. Your progress is saved if you leave.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(alignment: .leading, spacing: 8) {
                 ProgressView(value: session.fraction)
-                    .tint(.accentColor)
+                    .tint(Theme.leaf)
                 HStack(spacing: 18) {
                     stat("\(Fmt.number(session.wordsDone)) / \(Fmt.number(session.totalWords))", "words")
-                    stat(String(format: "%.1f%%", session.fraction * 100), "done")
                     stat(session.wpm.map { "\($0)" } ?? "–", "wpm")
                     stat(session.etaSeconds.map(Fmt.span) ?? "–", "to go")
                     stat("\(Fmt.number(session.mistakes))", "mistakes")
                     Spacer()
                     if !session.finished {
                         HStack(spacing: 6) {
-                            Text("Next key").foregroundStyle(.secondary)
+                            Text("Next key").foregroundStyle(Theme.muted)
                             Text(session.nextKey)
                                 .font(.system(.callout, design: .monospaced).weight(.semibold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
-                                .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.08)))
+                                .background(RoundedRectangle(cornerRadius: 5).fill(Theme.soft))
                         }
                         .font(.callout)
                     }
@@ -242,13 +241,13 @@ struct ChallengeView: View {
 
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 14)
-                    .fill(Color(nsColor: .textBackgroundColor))
+                    .fill(Theme.raised)
                 RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(session.wrongFlash ? Color.red.opacity(0.7) : Color.primary.opacity(0.1), lineWidth: 1)
+                    .strokeBorder(session.wrongFlash ? Theme.alert.opacity(0.7) : Theme.line, lineWidth: 1)
                 if session.finished {
                     VStack(spacing: 10) {
                         ProgressView()
-                        Text("Checking with the helper…").foregroundStyle(.secondary)
+                        Text("Unlocking…").foregroundStyle(Theme.muted)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -260,10 +259,6 @@ struct ChallengeView: View {
                 }
             }
             .frame(maxHeight: .infinity)
-
-            Text("Section \(session.pageNumber + 1) of \(session.pages.count)")
-                .font(.footnote)
-                .foregroundStyle(.tertiary)
         }
         .padding(28)
     }
@@ -271,7 +266,7 @@ struct ChallengeView: View {
     private func stat(_ value: String, _ label: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(value).font(.callout.monospacedDigit().weight(.medium))
-            Text(label).font(.footnote).foregroundStyle(.secondary)
+            Text(label).font(.footnote).foregroundStyle(Theme.muted)
         }
     }
 }

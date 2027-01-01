@@ -1,8 +1,8 @@
 import Foundation
 
-// Holdfast enforcer: a small background service that owns the lock.
+// LeafPlan enforcer: a small background service that owns the lock.
 // It keeps blocked apps closed and blocked sites unreachable until the timer
-// runs out, whether or not the Holdfast app is open.
+// runs out, whether or not the LeafPlan app is open.
 
 signal(SIGPIPE, SIG_IGN)
 
@@ -27,10 +27,10 @@ final class Enforcer {
     private var tickCount = 0
     private var termSent: [pid_t: UInt64] = [:]
     private var bundleIDCache: [String: String] = [:]
-    private let statePath = HF.stateDir + "/state.json"
+    private let statePath = LP.stateDir + "/state.json"
 
-    private static let beginMarker = "# >>> HOLDFAST BEGIN (managed automatically, do not edit)"
-    private static let endMarker = "# <<< HOLDFAST END"
+    private static let beginMarker = "# >>> LEAFPLAN BEGIN (managed automatically, do not edit)"
+    private static let endMarker = "# <<< LEAFPLAN END"
     private static let maxDuration: Double = 30 * 24 * 3600
 
     /// Monotonic nanoseconds that keep counting during sleep and ignore clock changes,
@@ -38,7 +38,7 @@ final class Enforcer {
     private func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
 
     init() {
-        try? FileManager.default.createDirectory(atPath: HF.stateDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(atPath: LP.stateDir, withIntermediateDirectories: true)
         if let data = FileManager.default.contents(atPath: statePath) {
             if let s = try? JSONDecoder().decode(LockState.self, from: data), s.remaining > 0 {
                 state = s
@@ -107,7 +107,7 @@ final class Enforcer {
     private func cleanApps(_ apps: [BlockedApp]?) -> [BlockedApp] {
         var seen = Set<String>()
         return (apps ?? []).filter {
-            !$0.bundleID.isEmpty && $0.bundleID != HF.appBundleID && seen.insert($0.bundleID).inserted
+            !$0.bundleID.isEmpty && $0.bundleID != LP.appBundleID && seen.insert($0.bundleID).inserted
         }
     }
 
@@ -224,7 +224,7 @@ final class Enforcer {
     // MARK: Websites
 
     private func syncHosts() {
-        let path = HF.hostsPath
+        let path = LP.hostsPath
         guard let current = try? String(contentsOfFile: path, encoding: .utf8) else {
             if state != nil, !(state!.sites.isEmpty) { log("cannot read \(path)") }
             return
@@ -234,8 +234,9 @@ final class Enforcer {
         var kept: [Substring] = []
         var inside = false
         for line in current.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line.hasPrefix("# >>> HOLDFAST BEGIN") { inside = true; continue }
-            if line.hasPrefix("# <<< HOLDFAST END") { inside = false; continue }
+            // HOLDFAST is this app's former name; a lock carried over from it may have left a block.
+            if line.hasPrefix("# >>> LEAFPLAN BEGIN") || line.hasPrefix("# >>> HOLDFAST BEGIN") { inside = true; continue }
+            if line.hasPrefix("# <<< LEAFPLAN END") || line.hasPrefix("# <<< HOLDFAST END") { inside = false; continue }
             if !inside { kept.append(line) }
         }
         while let last = kept.last, last.trimmingCharacters(in: .whitespaces).isEmpty { kept.removeLast() }
@@ -265,7 +266,7 @@ final class Enforcer {
     }
 
     private func flushDNS() {
-        guard !HF.isTest else { return }
+        guard !LP.isTest else { return }
         for (tool, args) in [("/usr/bin/dscacheutil", ["-flushcache"]), ("/usr/bin/killall", ["-HUP", "mDNSResponder"])] {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: tool)
@@ -279,7 +280,7 @@ final class Enforcer {
 
 // MARK: - Server
 
-let queue = DispatchQueue(label: "com.holdfast.enforcer")
+let queue = DispatchQueue(label: "com.leafplan.enforcer")
 let enforcer = Enforcer()
 
 func serve(_ fd: Int32) {
@@ -298,7 +299,7 @@ func serve(_ fd: Int32) {
     }
 }
 
-let socketPath = HF.socketPath
+let socketPath = LP.socketPath
 unlink(socketPath)
 let listener = socket(AF_UNIX, SOCK_STREAM, 0)
 guard listener >= 0, var address = try? Wire.address(socketPath) else {
@@ -329,5 +330,5 @@ timer.schedule(deadline: .now() + 1, repeating: 1.0, leeway: .milliseconds(100))
 timer.setEventHandler { enforcer.tick() }
 timer.resume()
 
-log("holdfast enforcer v\(HF.version) listening on \(socketPath)")
+log("leafplan enforcer v\(LP.version) listening on \(socketPath)")
 dispatchMain()

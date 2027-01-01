@@ -1,20 +1,21 @@
 import Foundation
 
 /// Constants and wire types shared by the app and the background enforcer.
-enum HF {
-    static let label = "com.holdfast.enforcer"
-    static let appBundleID = "com.holdfast.app"
+enum LP {
+    static let label = "com.leafplan.enforcer"
+    static let appBundleID = "com.leafplan.app"
     /// Bump when the wire protocol or enforcer behaviour changes.
-    static let version = 1
+    static let version = 2
 
-    // HOLDFAST_ROOT / HOLDFAST_SOCKET redirect everything to a sandbox directory for testing.
-    static var testRoot: String? { ProcessInfo.processInfo.environment["HOLDFAST_ROOT"] }
+    // LEAFPLAN_ROOT / LEAFPLAN_SOCKET redirect everything to a sandbox directory for testing.
+    static var testRoot: String? { ProcessInfo.processInfo.environment["LEAFPLAN_ROOT"] }
     static var isTest: Bool { testRoot != nil }
-    static var stateDir: String { testRoot ?? "/Library/Application Support/Holdfast" }
+    static let defaults: UserDefaults = isTest ? UserDefaults(suiteName: "com.leafplan.app.test")! : .standard
+    static var stateDir: String { testRoot ?? "/Library/Application Support/LeafPlan" }
     static var hostsPath: String { testRoot.map { $0 + "/hosts" } ?? "/etc/hosts" }
     static var socketPath: String {
-        if let s = ProcessInfo.processInfo.environment["HOLDFAST_SOCKET"] { return s }
-        return testRoot.map { $0 + "/holdfast.sock" } ?? "/var/run/holdfast.sock"
+        if let s = ProcessInfo.processInfo.environment["LEAFPLAN_SOCKET"] { return s }
+        return testRoot.map { $0 + "/leafplan.sock" } ?? "/var/run/leafplan.sock"
     }
 }
 
@@ -38,7 +39,7 @@ struct Request: Codable {
 struct Response: Codable {
     var ok: Bool
     var error: String? = nil
-    var version: Int = HF.version
+    var version: Int = LP.version
     var active: Bool = false
     var remaining: Double = 0
     var total: Double = 0
@@ -60,8 +61,11 @@ enum Sites {
         if s.hasPrefix("www.") { s.removeFirst(4) }
         while s.hasSuffix(".") { s.removeLast() }
         let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789.-")
-        guard s.count >= 3, s.count <= 253, s.contains("."), !s.hasPrefix("."), !s.contains(".."),
-              s.allSatisfy({ allowed.contains($0) }) else { return nil }
+        guard s.count <= 253, s.allSatisfy({ allowed.contains($0) }) else { return nil }
+        let labels = s.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2, labels.allSatisfy({ (1...63).contains($0.count) && !$0.hasPrefix("-") && !$0.hasSuffix("-") }),
+              // The ending is never numeric, which also rules out IP addresses: those cannot be blocked by name.
+              let ending = labels.last, ending.count >= 2, ending.hasPrefix("xn--") || ending.allSatisfy(\.isLetter) else { return nil }
         return s
     }
 
@@ -145,13 +149,13 @@ enum Wire {
         guard fd >= 0 else { throw Failure(message: "socket() failed") }
         defer { close(fd) }
         setTimeout(fd, seconds: 5)
-        var addr = try address(HF.socketPath)
+        var addr = try address(LP.socketPath)
         let rc = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        guard rc == 0 else { throw Failure(message: "The Holdfast helper is not running.") }
+        guard rc == 0 else { throw Failure(message: "The LeafPlan helper is not running.") }
         var payload = try JSONEncoder().encode(request)
         payload.append(0x0A)
         guard writeAll(fd, payload) else { throw Failure(message: "Could not reach the helper.") }

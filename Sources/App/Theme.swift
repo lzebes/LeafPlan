@@ -1,0 +1,212 @@
+import AppKit
+import SwiftUI
+
+extension NSColor {
+    convenience init(rgb: UInt32) {
+        self.init(srgbRed: CGFloat(rgb >> 16 & 255) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
+                  blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+}
+
+extension Color {
+    init(light: UInt32, dark: UInt32) {
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            NSColor(rgb: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
+        })
+    }
+
+    init(hex: String) {
+        self.init(nsColor: NSColor(rgb: UInt32(hex, radix: 16) ?? 0x3F8F57))
+    }
+
+    var hex: String {
+        guard let c = NSColor(self).usingColorSpace(.sRGB) else { return "3F8F57" }
+        func byte(_ v: CGFloat) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
+        return String(format: "%02X%02X%02X", byte(c.redComponent), byte(c.greenComponent), byte(c.blueComponent))
+    }
+}
+
+enum Theme {
+    static let page = Color(light: 0xF8FAF5, dark: 0x131A15)
+    static let raised = Color(light: 0xFFFFFF, dark: 0x1C261F)
+    static let line = Color(light: 0xDFE7DA, dark: 0x2A372D)
+    static let ink = Color(light: 0x1A2B1F, dark: 0xE5EEE3)
+    static let muted = Color(light: 0x62745F, dark: 0x93A692)
+    /// Main green for text, icons and filled buttons.
+    static let leaf = Color(light: 0x2F7A48, dark: 0x7CC488)
+    static let onLeaf = Color(light: 0xFFFFFF, dark: 0x10200F)
+    /// Lighter green for the filled part of a timer leaf.
+    static let sprout = Color(light: 0x74B96B, dark: 0x4E9A5B)
+    /// Leaf veins, over the filled and the empty part of a timer leaf.
+    static let vein = Color(light: 0xE2F3D9, dark: 0xA6D9A8)
+    static let faintVein = Color(light: 0xC9DEC1, dark: 0x3B5342)
+    static let soft = Color(light: 0xE4F0DF, dark: 0x25352A)
+    static let alert = Color(light: 0xB4472E, dark: 0xE58A70)
+}
+
+struct PrimaryButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .foregroundStyle(Theme.onLeaf)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.leaf))
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.35)
+    }
+}
+
+struct SoftButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .foregroundStyle(Theme.ink)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.soft))
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+    }
+}
+
+/// Small borderless icon button with a comfortable hit area.
+struct IconButton: View {
+    var symbol: String
+    var label: String
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.muted)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// − value + control for a length of time. Steps grow with the value, so long lengths stay quick to reach.
+struct LengthControl: View {
+    var label: String
+    @Binding var minutes: Int
+    var range: ClosedRange<Int>
+
+    private func step(at m: Int) -> Int {
+        m < 5 ? 1 : m < 60 ? 5 : m < 240 ? 15 : m < 1440 ? 60 : 1440
+    }
+
+    private func change(up: Bool) {
+        let size = step(at: up ? minutes : minutes - 1)
+        let next = up ? (minutes / size + 1) * size : (minutes - 1) / size * size
+        minutes = min(max(next, range.lowerBound), range.upperBound)
+    }
+
+    private func button(_ symbol: String, up: Bool) -> some View {
+        Button { change(up: up) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Theme.soft))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.leaf)
+        .disabled(up ? minutes >= range.upperBound : minutes <= range.lowerBound)
+        .accessibilityHidden(true)
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            button("minus", up: false)
+            Text(Fmt.span(Double(minutes * 60)))
+                .font(.title3.weight(.medium).monospacedDigit())
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .frame(width: 104)
+            button("plus", up: true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(Fmt.span(Double(minutes * 60)))
+        .accessibilityAdjustableAction { change(up: $0 == .increment) }
+    }
+}
+
+extension View {
+    /// Keeps a text field to one line of at most `limit` characters.
+    func limited(_ text: Binding<String>, to limit: Int) -> some View {
+        onChange(of: text.wrappedValue) { value in
+            let clean = String(value.filter { !$0.isNewline }.prefix(limit))
+            if clean != value { text.wrappedValue = clean }
+        }
+    }
+}
+
+/// A whole-number field. Anything but digits is refused as it is typed,
+/// and the number is brought into range when editing ends.
+struct NumberField: View {
+    var label: String
+    @Binding var value: Int
+    var range: ClosedRange<Int>
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $text)
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(.trailing)
+            .monospacedDigit()
+            .focused($focused)
+            .accessibilityLabel(label)
+            .onAppear { text = Fmt.number(value) }
+            .onChange(of: text) { new in
+                guard focused else { return }
+                let digits = String(new.filter { ("0"..."9").contains($0) }.prefix(String(range.upperBound).count))
+                if digits != new { text = digits }
+                if let n = Int(digits), range.contains(n) { value = n }
+            }
+            .onChange(of: focused) { editing in
+                if editing {
+                    text = String(value)
+                } else {
+                    if let n = Int(text) { value = min(max(n, range.lowerBound), range.upperBound) }
+                    text = Fmt.number(value)
+                }
+            }
+            .onSubmit { focused = false }
+    }
+}
+
+/// The leaf, filled from the stem up to `fraction`.
+struct LeafGauge: View {
+    var fraction: Double
+
+    private func drawVeins(in context: GraphicsContext, _ rect: CGRect, _ color: Color) {
+        context.stroke(Leaf.veins(in: rect), with: .color(color.opacity(0.65)),
+                       style: StrokeStyle(lineWidth: rect.width * 0.006, lineCap: .round))
+        context.fill(Leaf.rib(in: rect, width: 0.02), with: .color(color))
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 3, dy: 3)
+            let blade = Leaf.blade(in: rect)
+            context.stroke(Leaf.stem(in: rect), with: .color(Theme.leaf),
+                           style: StrokeStyle(lineWidth: size.width * 0.03, lineCap: .round))
+            context.fill(blade, with: .color(Theme.soft))
+            drawVeins(in: context, rect, Theme.faintVein)
+
+            var filled = context
+            let box = blade.boundingRect
+            let height = box.height * min(max(fraction, 0), 1)
+            filled.clip(to: Path(CGRect(x: box.minX, y: box.maxY - height, width: box.width, height: height)))
+            filled.fill(blade, with: .color(Theme.sprout))
+            filled.fill(Leaf.shadedHalf(in: rect), with: .color(Theme.leaf.opacity(0.55)))
+            drawVeins(in: filled, rect, Theme.vein)
+        }
+        .accessibilityHidden(true)
+    }
+}
