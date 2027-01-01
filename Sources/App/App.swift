@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Without this, macOS slows the timers of an app whose windows are hidden.
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Reminders and breaks")
         Task { @MainActor in
+            ClickAway.install()
             Notifier.shared.setUp()
             Planner.shared.run()
             NSApp.activate(ignoringOtherApps: true)
