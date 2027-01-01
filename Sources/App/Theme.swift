@@ -174,6 +174,25 @@ extension View {
     }
 }
 
+/// Ends text editing when the user clicks anywhere outside the box. macOS leaves the box selected otherwise.
+@MainActor
+enum ClickAway {
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            if let window = event.window, let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
+               let field = editor.delegate as? NSView {
+                // The drawn box is a little larger than the field inside it.
+                let box = field.convert(field.bounds, to: nil).insetBy(dx: -10, dy: -8)
+                if !box.contains(event.locationInWindow) { window.makeFirstResponder(nil) }
+            }
+            return event
+        }
+    }
+}
+
 /// A whole-number field. Anything but digits is refused as it is typed,
 /// and the number is brought into range when editing ends.
 struct NumberField: View {
