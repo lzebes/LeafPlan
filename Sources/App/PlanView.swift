@@ -313,8 +313,12 @@ private struct TaskBlock: View {
                     Image(systemName: o.isDone ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 12))
                         .foregroundStyle(color)
+                        // Clickable a little beyond the circle itself.
+                        .padding(6)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(-6)
                 .accessibilityLabel(o.isDone ? "Mark not done" : "Mark done")
             }
             VStack(alignment: .leading, spacing: 1) {
