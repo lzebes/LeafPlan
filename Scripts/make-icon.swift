@@ -37,12 +37,18 @@ struct MakeIcon {
         fill(Path(roundedRect: tile, cornerRadius: tile.width * 0.225, style: .continuous).cgPath, 0xF7FBF2, 0xDCECD3)
 
         let box = CGRect(x: 0, y: 0, width: s, height: s).insetBy(dx: s * 0.17, dy: s * 0.17)
-        stroke(Leaf.stem(in: box), 0x2B7146, px < 64 ? 0.04 : 0.026)
+        if px < 64 { fill(Leaf.midrib(in: box, width: 0.07).cgPath, 0x2B7146, 0x2B7146) }
         fill(Leaf.blade(in: box).cgPath, 0x7CC46B, 0x4FA45C)
         fill(Leaf.shadedHalf(in: box).cgPath, 0x4C9F58, 0x2B7A48)
         if px >= 64 {
             stroke(Leaf.veins(in: box), 0xCBE8BE, 0.007)
-            fill(Leaf.rib(in: box, width: 0.026).cgPath, 0xE4F4DA, 0xE4F4DA)
+            c.saveGState()
+            c.addPath(Leaf.midrib(in: box, width: 0.042).cgPath)
+            c.clip()
+            let blend = CGGradient(colorsSpace: space, colors: [color(0x2B7146), color(0x8FD07F), color(0xE4F4DA)] as CFArray, locations: [0, 0.5, 1])!
+            c.drawLinearGradient(blend, start: Leaf.spinePoint(-0.25, in: box), end: Leaf.spinePoint(0.3, in: box),
+                                 options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            c.restoreGState()
         }
         return NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!
     }
