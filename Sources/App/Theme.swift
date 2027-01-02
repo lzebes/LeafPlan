@@ -40,6 +40,9 @@ enum Theme {
     /// Leaf veins, over the filled and the empty part of a timer leaf.
     static let vein = Color(light: 0xE2F3D9, dark: 0xA6D9A8)
     static let faintVein = Color(light: 0xC9DEC1, dark: 0x3B5342)
+    /// Halfway between the stem and a vein, kept fresh: a plain mix of the two turns gray.
+    static let youngStem = Color(light: 0x8FD07F, dark: 0x91CF95)
+    static let faintStem = Color(light: 0x86BF86, dark: 0x58895F)
     static let soft = Color(light: 0xE4F0DF, dark: 0x25352A)
     static let alert = Color(light: 0xB4472E, dark: 0xE58A70)
 }
@@ -232,20 +235,21 @@ struct NumberField: View {
 struct LeafGauge: View {
     var fraction: Double
 
-    private func drawVeins(in context: GraphicsContext, _ rect: CGRect, _ color: Color) {
+    private func drawVeins(in context: GraphicsContext, _ rect: CGRect, _ color: Color, blend: Color) {
         context.stroke(Leaf.veins(in: rect), with: .color(color.opacity(0.65)),
                        style: StrokeStyle(lineWidth: rect.width * 0.006, lineCap: .round))
-        context.fill(Leaf.rib(in: rect, width: 0.02), with: .color(color))
+        // One line from stem to tip; the stem's green eases into the vein's as it enters the leaf.
+        context.fill(Leaf.midrib(in: rect, width: 0.03),
+                     with: .linearGradient(Gradient(colors: [Theme.leaf, blend, color]),
+                                           startPoint: Leaf.spinePoint(-0.25, in: rect), endPoint: Leaf.spinePoint(0.3, in: rect)))
     }
 
     var body: some View {
         Canvas { context, size in
             let rect = CGRect(origin: .zero, size: size).insetBy(dx: 3, dy: 3)
             let blade = Leaf.blade(in: rect)
-            context.stroke(Leaf.stem(in: rect), with: .color(Theme.leaf),
-                           style: StrokeStyle(lineWidth: size.width * 0.03, lineCap: .round))
             context.fill(blade, with: .color(Theme.soft))
-            drawVeins(in: context, rect, Theme.faintVein)
+            drawVeins(in: context, rect, Theme.faintVein, blend: Theme.faintStem)
 
             var filled = context
             let box = blade.boundingRect
@@ -253,7 +257,7 @@ struct LeafGauge: View {
             filled.clip(to: Path(CGRect(x: box.minX, y: box.maxY - height, width: box.width, height: height)))
             filled.fill(blade, with: .color(Theme.sprout))
             filled.fill(Leaf.shadedHalf(in: rect), with: .color(Theme.leaf.opacity(0.55)))
-            drawVeins(in: filled, rect, Theme.vein)
+            drawVeins(in: filled, rect, Theme.vein, blend: Theme.youngStem)
         }
         .accessibilityHidden(true)
     }

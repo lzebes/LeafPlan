@@ -74,14 +74,12 @@ private struct MenuIcon: View {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
             guard let c = NSGraphicsContext.current?.cgContext else { return false }
             let box = rect.insetBy(dx: 0.5, dy: 0.5)
-            c.setLineWidth(1.4)
-            c.setLineCap(.round)
-            c.addPath(Leaf.stem(in: box).cgPath)
-            c.strokePath()
+            c.addPath(Leaf.midrib(in: box, width: 0.11).cgPath)
+            c.fillPath()
             c.addPath(Leaf.blade(in: box).cgPath)
             c.fillPath()
             c.setBlendMode(.clear)
-            c.addPath(Leaf.rib(in: box, width: 0.09).cgPath)
+            c.addPath(Leaf.midrib(in: box, width: 0.11, from: 0.16).cgPath)
             c.fillPath()
             return true
         }
